@@ -78,6 +78,7 @@ export function resolveRepoConfig(config: GitListConfig): GitListConfig {
 function withResolvedConfig(data: GitListData): GitListData {
   return {
     ...data,
+    projects: Array.isArray(data.projects) ? data.projects : [],
     config: resolveRepoConfig(data.config),
   };
 }

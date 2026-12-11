@@ -1,12 +1,12 @@
 import React from 'react';
 import {
-  Plus,
   Github,
   UploadCloud,
   FileDown,
   Settings,
   Sun,
   Moon,
+  Palette,
   Search,
   Lock,
   Unlock,
@@ -14,19 +14,22 @@ import {
   Menu,
 } from 'lucide-react';
 
+import { ThemeMode } from '../../types';
+
 interface NavbarProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   searchInputRef?: React.RefObject<HTMLInputElement>;
   isCmsMode: boolean;
   setIsCmsMode: (val: boolean) => void;
-  onOpenAddRepo: () => void;
   onOpenStarImporter: () => void;
   onOpenCommit: () => void;
   onOpenExport: () => void;
   onOpenSettings: () => void;
+  onOpenThemeModal: () => void;
   onToggleMobileSidebar?: () => void;
   isDark: boolean;
+  themeMode: ThemeMode;
   toggleTheme: () => void;
   hasUncommittedChanges: boolean;
   repoCount: number;
@@ -39,20 +42,21 @@ export const Navbar: React.FC<NavbarProps> = ({
   searchInputRef,
   isCmsMode,
   setIsCmsMode,
-  onOpenAddRepo,
   onOpenStarImporter,
   onOpenCommit,
   onOpenExport,
   onOpenSettings,
+  onOpenThemeModal,
   onToggleMobileSidebar,
   isDark,
+  themeMode,
   toggleTheme,
   hasUncommittedChanges,
   repoCount,
   siteTitle = 'GitList',
 }) => {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 dark:border-dark-750 bg-white/90 dark:bg-dark-900/90 backdrop-blur-md transition-colors">
+    <header className="gl-navbar sticky top-0 z-30 border-b border-slate-200 dark:border-dark-750 bg-white/90 dark:bg-dark-900/90 backdrop-blur-md transition-colors">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
         
         {/* Left: Brand Identity */}
@@ -147,15 +151,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             <>
               <button
                 type="button"
-                onClick={onOpenAddRepo}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900 text-white dark:bg-dark-100 dark:text-dark-950 hover:bg-slate-800 dark:hover:bg-white transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Add repo</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={onOpenStarImporter}
                 className="flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-700 dark:text-dark-300 hover:bg-slate-100 dark:hover:bg-dark-800 border border-slate-200 dark:border-dark-700 transition-colors"
                 title="Import GitHub stars"
@@ -203,13 +198,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Settings className="w-3.5 h-3.5" />
           </button>
 
-          {/* Theme toggle */}
+          {/* Custom Theme & CSS Studio */}
+          <button
+            type="button"
+            onClick={onOpenThemeModal}
+            className={`p-1.5 rounded-md transition-colors ${
+              themeMode === 'custom'
+                ? 'text-blue-600 dark:text-blue-400 bg-blue-500/10 hover:bg-blue-500/20'
+                : 'text-slate-500 dark:text-dark-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-dark-800'
+            }`}
+            title="Customize theme & custom CSS"
+            aria-label="Customize theme and custom CSS"
+          >
+            <Palette className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Theme quick toggle */}
           <button
             type="button"
             onClick={toggleTheme}
             className="p-1.5 rounded-md text-slate-500 dark:text-dark-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-dark-800 transition-colors"
-            title="Toggle theme"
-            aria-label="Toggle theme"
+            title="Toggle light/dark theme"
+            aria-label="Toggle light/dark theme"
           >
             {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>

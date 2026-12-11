@@ -143,6 +143,10 @@ export const CommitModal: React.FC<CommitModalProps> = ({
               <span>Directories:</span>
               <span className="text-slate-900 dark:text-white">{data.directories.length}</span>
             </div>
+            <div className="flex justify-between">
+              <span>Projects:</span>
+              <span className="text-slate-900 dark:text-white">{data.projects?.length || 0}</span>
+            </div>
           </div>
 
           {error && (

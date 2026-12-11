@@ -6,6 +6,8 @@ import { GitListData } from '../types';
  */
 export function generateAwesomeMarkdown(data: GitListData): string {
   const { config, categories, directories, repos } = data;
+  const projects = data.projects || [];
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
   const now = new Date().toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'long',
@@ -26,6 +28,9 @@ export function generateAwesomeMarkdown(data: GitListData): string {
       md += `  - [${dir.name}](#${slugify(dir.name)})\n`;
     });
   });
+  if (projects.length > 0) {
+    md += `- [Personal Projects](#personal-projects)\n`;
+  }
   md += `\n---\n\n`;
 
   // Content Sections
@@ -38,7 +43,7 @@ export function generateAwesomeMarkdown(data: GitListData): string {
     const catDirs = directories.filter((d) => d.categoryId === cat.id);
     if (catDirs.length === 0) {
       const directRepos = repos.filter((r) => r.categoryId === cat.id);
-      md += renderRepoList(directRepos);
+      md += renderRepoList(directRepos, projectMap);
     } else {
       const dirIds = new Set(catDirs.map((d) => d.id));
       catDirs.forEach((dir) => {
@@ -47,27 +52,42 @@ export function generateAwesomeMarkdown(data: GitListData): string {
           md += `> ${dir.description}\n\n`;
         }
         const dirRepos = repos.filter((r) => r.directoryId === dir.id);
-        md += renderRepoList(dirRepos);
+        md += renderRepoList(dirRepos, projectMap);
       });
 
       const ungrouped = repos.filter((r) => r.categoryId === cat.id && !dirIds.has(r.directoryId));
       if (ungrouped.length > 0) {
         md += `### General\n\n`;
-        md += renderRepoList(ungrouped);
+        md += renderRepoList(ungrouped, projectMap);
       }
     }
 
     md += `\n`;
   });
 
+  if (projects.length > 0) {
+    md += `## Personal Projects\n\n`;
+    projects.forEach((proj) => {
+      const linkedRepos = repos.filter((r) => (r.projectIds || []).includes(proj.id));
+      md += `### ${proj.name}\n\n`;
+      if (proj.description) {
+        md += `_${proj.description}_\n\n`;
+      }
+      if (proj.repoUrl) {
+        md += `Repository: ${proj.repoUrl}\n\n`;
+      }
+      md += renderRepoList(linkedRepos, projectMap);
+    });
+  }
+
   md += `---\n\n`;
   md += `## About GitList\n\n`;
-  md += `Generated using GitList. Repositories, directories, and tags are stored in \`${config.dataFile}\`.\n`;
+  md += `Generated using GitList. Repositories, directories, projects, and tags are stored in \`${config.dataFile}\`.\n`;
 
   return md;
 }
 
-function renderRepoList(repos: any[]): string {
+function renderRepoList(repos: any[], projectMap: Map<string, { name: string }>): string {
   if (repos.length === 0) {
     return `_No repositories in this section._\n\n`;
   }
@@ -78,6 +98,10 @@ function renderRepoList(repos: any[]): string {
     const tagBadges = (repo.tags || [])
       .map((t: string) => `\`#${t}\``)
       .join(' ');
+    const projectNames = (repo.projectIds || [])
+      .map((id: string) => projectMap.get(id)?.name)
+      .filter(Boolean)
+      .join(', ');
 
     text += `- [${repo.fullName}](${repo.url}) (${starStr} stars) - ${repo.description}\n`;
     if (repo.notes) {
@@ -89,6 +113,9 @@ function renderRepoList(repos: any[]): string {
         text += ` | Status: ${repo.status}`;
       }
       text += `\n`;
+    }
+    if (projectNames) {
+      text += `  - Used in projects: ${projectNames}\n`;
     }
     text += `\n`;
   });

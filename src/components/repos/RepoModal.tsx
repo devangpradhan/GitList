@@ -6,8 +6,10 @@ import {
   Layers,
   AlertCircle,
   Loader2,
+  Briefcase,
+  Plus,
 } from 'lucide-react';
-import { RepoBookmark, Category, Directory, Tag as TagType } from '../../types';
+import { RepoBookmark, Category, Directory, Project, Tag as TagType } from '../../types';
 import { parseGitHubRepo, fetchGitHubRepoDetails } from '../../services/githubApi';
 import { GitStorageService } from '../../services/gitStorage';
 import { LANGUAGE_COLORS } from '../../data/defaultData';
@@ -19,8 +21,11 @@ interface RepoModalProps {
   editingRepo?: RepoBookmark | null;
   categories: Category[];
   directories: Directory[];
+  projects: Project[];
   tags: TagType[];
+  defaultProjectId?: string | null;
   onAddNewTag: (tagName: string) => void;
+  onQuickAddProject: (projectName: string) => Project;
 }
 
 export const RepoModal: React.FC<RepoModalProps> = ({
@@ -30,8 +35,11 @@ export const RepoModal: React.FC<RepoModalProps> = ({
   editingRepo,
   categories,
   directories,
+  projects,
   tags,
+  defaultProjectId,
   onAddNewTag,
+  onQuickAddProject,
 }) => {
   const [repoInput, setRepoInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -49,6 +57,8 @@ export const RepoModal: React.FC<RepoModalProps> = ({
   const [directoryId, setDirectoryId] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+  const [newProjectInput, setNewProjectInput] = useState('');
   const [notes, setNotes] = useState('');
   const [rating, setRating] = useState(5);
   const [status, setStatus] = useState<RepoBookmark['status']>('bookmarked');
@@ -70,6 +80,8 @@ export const RepoModal: React.FC<RepoModalProps> = ({
       setDirectoryId(editingRepo.directoryId);
       setSelectedTags(editingRepo.tags || []);
       setNewTagInput('');
+      setSelectedProjectIds(editingRepo.projectIds || []);
+      setNewProjectInput('');
       setNotes(editingRepo.notes || '');
       setRating(editingRepo.rating || 5);
       setStatus(editingRepo.status || 'bookmarked');
@@ -90,6 +102,8 @@ export const RepoModal: React.FC<RepoModalProps> = ({
       setDirectoryId(firstDirs[0]?.id || '');
       setSelectedTags([]);
       setNewTagInput('');
+      setSelectedProjectIds(defaultProjectId ? [defaultProjectId] : []);
+      setNewProjectInput('');
       setNotes('');
       setRating(5);
       setStatus('bookmarked');
@@ -153,6 +167,29 @@ export const RepoModal: React.FC<RepoModalProps> = ({
     }
   };
 
+  const handleToggleProject = (projectId: string) => {
+    if (selectedProjectIds.includes(projectId)) {
+      setSelectedProjectIds(selectedProjectIds.filter((id) => id !== projectId));
+    } else {
+      setSelectedProjectIds([...selectedProjectIds, projectId]);
+    }
+  };
+
+  const handleQuickCreateProject = () => {
+    const trimmed = newProjectInput.trim();
+    if (!trimmed) return;
+    const existing = projects.find((p) => p.name.toLowerCase() === trimmed.toLowerCase());
+    if (existing) {
+      if (!selectedProjectIds.includes(existing.id)) {
+        setSelectedProjectIds([...selectedProjectIds, existing.id]);
+      }
+    } else {
+      const created = onQuickAddProject(trimmed);
+      setSelectedProjectIds([...selectedProjectIds, created.id]);
+    }
+    setNewProjectInput('');
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -186,6 +223,7 @@ export const RepoModal: React.FC<RepoModalProps> = ({
       directoryId,
       categoryId,
       tags: selectedTags,
+      projectIds: selectedProjectIds,
       notes: notes.trim(),
       rating,
       status,
@@ -426,6 +464,63 @@ export const RepoModal: React.FC<RepoModalProps> = ({
               placeholder="Type tag and press Enter"
               className="w-full px-2.5 py-1 rounded-md bg-slate-100 dark:bg-dark-850 border border-slate-200 dark:border-dark-750 text-slate-900 dark:text-white focus:outline-none font-mono text-[11px]"
             />
+          </div>
+
+          {/* Personal Projects */}
+          <div>
+            <label className="block font-medium text-slate-600 dark:text-dark-400 mb-1 flex items-center gap-1">
+              <Briefcase className="w-3 h-3" />
+              Used in personal projects
+            </label>
+            {projects.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-1.5">
+                {projects.map((proj) => {
+                  const isSelected = selectedProjectIds.includes(proj.id);
+                  return (
+                    <button
+                      type="button"
+                      key={proj.id}
+                      onClick={() => handleToggleProject(proj.id)}
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                        isSelected
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-slate-100 dark:bg-dark-800 text-slate-700 dark:text-dark-300 border-slate-200 dark:border-dark-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: isSelected ? '#ffffff' : proj.color }}
+                      />
+                      <span>{proj.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newProjectInput}
+                onChange={(e) => setNewProjectInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && newProjectInput.trim()) {
+                    e.preventDefault();
+                    handleQuickCreateProject();
+                  }
+                }}
+                placeholder="Create new project & link (e.g. Portfolio App)"
+                className="flex-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-dark-850 border border-slate-200 dark:border-dark-750 text-slate-900 dark:text-white focus:outline-none text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={handleQuickCreateProject}
+                disabled={!newProjectInput.trim()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-200 dark:bg-dark-800 text-slate-700 dark:text-dark-200 hover:bg-slate-300 dark:hover:bg-dark-750 disabled:opacity-40 font-medium text-[11px]"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add</span>
+              </button>
+            </div>
           </div>
 
           {/* Personal Notes */}

@@ -12,6 +12,16 @@ import {
   GitStorageService,
 } from '../src/services/gitStorage';
 import { generateAwesomeMarkdown } from '../src/services/markdownExport';
+import {
+  DEFAULT_CUSTOM_THEME,
+  THEME_PRESETS,
+  hexToRgbTriplet,
+  isValidHex,
+  mixHex,
+  normalizeHex,
+  resolveEffectiveTheme,
+  sanitizeCustomTheme,
+} from '../src/services/themeService';
 import type { GitListData } from '../src/types';
 
 function createMemoryStorage() {
@@ -144,6 +154,17 @@ test('generateAwesomeMarkdown renders directories and ungrouped category repos',
       { id: 'dir-1', name: 'Shell', slug: 'shell', categoryId: 'cat-1', order: 1 },
     ],
     tags: [{ id: 'cli', name: 'cli', color: '#10b981' }],
+    projects: [
+      {
+        id: 'invoice-app',
+        name: 'Invoice App',
+        slug: 'invoice-app',
+        description: 'Billing automation tool',
+        color: '#3b82f6',
+        status: 'active',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ],
     repos: [
       {
         id: 'a-b',
@@ -163,6 +184,7 @@ test('generateAwesomeMarkdown renders directories and ungrouped category repos',
         categoryId: 'cat-1',
         directoryId: 'dir-1',
         tags: ['cli'],
+        projectIds: ['invoice-app'],
         rating: 5,
         status: 'production',
         addedAt: '2026-01-01T00:00:00Z',
@@ -198,4 +220,86 @@ test('generateAwesomeMarkdown renders directories and ungrouped category repos',
   assert.match(md, /\[a\/b\]/);
   assert.match(md, /### General/);
   assert.match(md, /\[c\/d\]/);
+  assert.match(md, /## Personal Projects/);
+  assert.match(md, /### Invoice App/);
+  assert.match(md, /Used in projects: Invoice App/);
+});
+
+test('themeService color helpers validate, normalize, convert, and mix hex colors', () => {
+  assert.equal(isValidHex('#3b82f6'), true);
+  assert.equal(isValidHex('#abc'), true);
+  assert.equal(isValidHex('3b82f6'), false);
+  assert.equal(isValidHex('#zzzzzz'), false);
+
+  assert.equal(normalizeHex('#ABC'), '#aabbcc');
+  assert.equal(normalizeHex('invalid', '#112233'), '#112233');
+  assert.equal(hexToRgbTriplet('#3b82f6'), '59 130 246');
+  assert.equal(mixHex('#000000', '#ffffff', 0.5), '#808080');
+});
+
+test('sanitizeCustomTheme fills defaults and preserves customCss', () => {
+  const sanitized = sanitizeCustomTheme({
+    baseMode: 'light',
+    background: 'not-a-hex',
+    accent: '#f00',
+    customCss: '.gl-repo-card { border-radius: 12px; }',
+    applyCssInAllModes: true,
+  });
+
+  assert.equal(sanitized.baseMode, 'light');
+  assert.equal(sanitized.background, '#f8fafc');
+  assert.equal(sanitized.accent, '#ff0000');
+  assert.equal(sanitized.customCss, '.gl-repo-card { border-radius: 12px; }');
+  assert.equal(sanitized.applyCssInAllModes, true);
+  assert.ok(THEME_PRESETS.length >= 6);
+});
+
+test('resolveEffectiveTheme resolves dark, light, system, and custom modes', () => {
+  assert.equal(resolveEffectiveTheme({ theme: 'dark' }, false).effectiveColorMode, 'dark');
+  assert.equal(resolveEffectiveTheme({ theme: 'light' }, true).effectiveColorMode, 'light');
+  assert.equal(resolveEffectiveTheme({ theme: 'system' }, true).effectiveColorMode, 'dark');
+  assert.equal(resolveEffectiveTheme({ theme: 'system' }, false).effectiveColorMode, 'light');
+
+  const customLight = resolveEffectiveTheme(
+    {
+      theme: 'custom',
+      customTheme: { ...DEFAULT_CUSTOM_THEME, baseMode: 'light', customCss: 'body { zoom: 1; }' },
+    },
+    true
+  );
+  assert.equal(customLight.isCustom, true);
+  assert.equal(customLight.effectiveColorMode, 'light');
+  assert.equal(customLight.customTheme.customCss, 'body { zoom: 1; }');
+});
+
+test('GitStorageService persists customTheme and customCss in localStorage', () => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  try {
+    (globalThis as Record<string, unknown>).localStorage = createMemoryStorage();
+    const initial = GitStorageService.loadData();
+    const updated: GitListData = {
+      ...initial,
+      config: {
+        ...initial.config,
+        theme: 'custom',
+        customTheme: {
+          ...DEFAULT_CUSTOM_THEME,
+          name: 'Neon Test',
+          accent: '#ec4899',
+          customCss: '.gl-navbar { border-bottom-width: 2px; }',
+        },
+      },
+    };
+    GitStorageService.saveDataLocally(updated, true);
+    const reloaded = GitStorageService.loadData();
+    assert.equal(reloaded.config.theme, 'custom');
+    assert.equal(reloaded.config.customTheme?.name, 'Neon Test');
+    assert.equal(reloaded.config.customTheme?.accent, '#ec4899');
+    assert.equal(
+      reloaded.config.customTheme?.customCss,
+      '.gl-navbar { border-bottom-width: 2px; }'
+    );
+  } finally {
+    (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  }
 });

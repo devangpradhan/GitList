@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Plus,
   ArrowUpDown,
   BookMarked,
   UploadCloud,
   AlertTriangle,
+  Briefcase,
+  ExternalLink,
 } from 'lucide-react';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar } from './components/directories/Sidebar';
@@ -13,10 +15,29 @@ import { RepoModal } from './components/repos/RepoModal';
 import { StarImporterModal } from './components/repos/StarImporterModal';
 import { CommitModal } from './components/cms/CommitModal';
 import { SettingsModal } from './components/cms/SettingsModal';
+import { ThemeModal } from './components/cms/ThemeModal';
 import { ExportModal } from './components/export/ExportModal';
 import { CategoryModal } from './components/directories/CategoryModal';
+import { ProjectModal } from './components/projects/ProjectModal';
 import { GitStorageService } from './services/gitStorage';
-import { RepoBookmark, Category, Directory, GitListConfig, GitListData } from './types';
+import {
+  applyThemeToDocument,
+  clearViewerThemeOverride,
+  loadViewerThemeOverride,
+  resolveEffectiveTheme,
+  saveViewerThemeOverride,
+  ViewerThemePreference,
+} from './services/themeService';
+import {
+  RepoBookmark,
+  Category,
+  Directory,
+  Project,
+  GitListConfig,
+  GitListData,
+  CustomThemeConfig,
+  ThemeMode,
+} from './types';
 
 interface PendingConfirm {
   title: string;
@@ -35,6 +56,7 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedDirectory, setSelectedDirectory] = useState<string | null>(null);
+  const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
   const [onlyPinned, setOnlyPinned] = useState(false);
@@ -47,7 +69,14 @@ export const App: React.FC = () => {
       window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     return Boolean(GitStorageService.getGitHubToken()) || isLocal;
   });
-  const [isDark, setIsDark] = useState(true);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return true;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+  const [viewerThemeOverride, setViewerThemeOverride] = useState<ViewerThemePreference | null>(() =>
+    loadViewerThemeOverride()
+  );
+  const [themePreview, setThemePreview] = useState<ViewerThemePreference | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // Modals
@@ -56,21 +85,44 @@ export const App: React.FC = () => {
   const [isStarImporterOpen, setIsStarImporterOpen] = useState(false);
   const [isCommitModalOpen, setIsCommitModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [categoryModalIsFolder, setCategoryModalIsFolder] = useState(false);
   const [categoryModalTargetCat, setCategoryModalTargetCat] = useState<string | undefined>(undefined);
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const persistedThemeSource: ViewerThemePreference = useMemo(
+    () =>
+      viewerThemeOverride ?? {
+        theme: data.config.theme || 'dark',
+        customTheme: data.config.customTheme,
+      },
+    [viewerThemeOverride, data.config.theme, data.config.customTheme]
+  );
+
+  const activeThemeSource = themePreview ?? persistedThemeSource;
+  const resolvedTheme = useMemo(
+    () => resolveEffectiveTheme(activeThemeSource, systemPrefersDark),
+    [activeThemeSource, systemPrefersDark]
+  );
+  const isDark = resolvedTheme.effectiveColorMode === 'dark';
+
   useEffect(() => {
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [isDark]);
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  useLayoutEffect(() => {
+    applyThemeToDocument(activeThemeSource, systemPrefersDark);
+  }, [activeThemeSource, systemPrefersDark]);
 
   useEffect(() => {
     document.title = data.config.siteTitle
@@ -123,6 +175,16 @@ export const App: React.FC = () => {
     return counts;
   }, [data.repos]);
 
+  const repoCountByProject = useMemo(() => {
+    const counts: Record<string, number> = {};
+    data.repos.forEach((r) => {
+      (r.projectIds || []).forEach((pid) => {
+        counts[pid] = (counts[pid] || 0) + 1;
+      });
+    });
+    return counts;
+  }, [data.repos]);
+
   const existingRepoIds = useMemo(() => {
     return new Set(data.repos.map((r) => r.id));
   }, [data.repos]);
@@ -136,6 +198,10 @@ export const App: React.FC = () => {
 
     if (selectedDirectory) {
       list = list.filter((r) => r.directoryId === selectedDirectory);
+    }
+
+    if (selectedProject) {
+      list = list.filter((r) => (r.projectIds || []).includes(selectedProject));
     }
 
     if (selectedTag) {
@@ -152,13 +218,15 @@ export const App: React.FC = () => {
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
+      const projectNameById = new Map((data.projects || []).map((p) => [p.id, p.name.toLowerCase()]));
       list = list.filter(
         (r) =>
           r.fullName.toLowerCase().includes(q) ||
           r.description?.toLowerCase().includes(q) ||
           r.language?.toLowerCase().includes(q) ||
           r.notes?.toLowerCase().includes(q) ||
-          r.tags?.some((t) => t.toLowerCase().includes(q.replace(/^#/, '')))
+          r.tags?.some((t) => t.toLowerCase().includes(q.replace(/^#/, ''))) ||
+          r.projectIds?.some((pid) => (projectNameById.get(pid) || '').includes(q))
       );
     }
 
@@ -183,8 +251,10 @@ export const App: React.FC = () => {
     return list;
   }, [
     data.repos,
+    data.projects,
     selectedCategory,
     selectedDirectory,
+    selectedProject,
     selectedTag,
     selectedStatus,
     onlyPinned,
@@ -194,6 +264,7 @@ export const App: React.FC = () => {
 
   const currentCategory = data.categories.find((c) => c.id === selectedCategory);
   const currentDirectory = data.directories.find((d) => d.id === selectedDirectory);
+  const currentProject = (data.projects || []).find((p) => p.id === selectedProject);
 
   const handleSaveRepo = (repo: RepoBookmark) => {
     const exists = data.repos.some((r) => r.id === repo.id);
@@ -226,7 +297,13 @@ export const App: React.FC = () => {
 
   const handleBulkImportStars = (importedRepos: RepoBookmark[]) => {
     const existingIds = new Set(data.repos.map((r) => r.id));
-    const uniqueImported = importedRepos.filter((r) => !existingIds.has(r.id));
+    const uniqueImported = importedRepos
+      .filter((r) => !existingIds.has(r.id))
+      .map((r) =>
+        selectedProject
+          ? { ...r, projectIds: Array.from(new Set([...(r.projectIds || []), selectedProject])) }
+          : r
+      );
     if (uniqueImported.length === 0) return;
     updateData({ ...data, repos: [...uniqueImported, ...data.repos] });
   };
@@ -249,6 +326,90 @@ export const App: React.FC = () => {
 
   const handleSaveDirectory = (dir: Directory) => {
     updateData({ ...data, directories: [...data.directories, dir] });
+  };
+
+  const handleSaveProject = (project: Project, linkedRepoIds: string[]) => {
+    const existingProjects = data.projects || [];
+    const exists = existingProjects.some((p) => p.id === project.id);
+    const nextProjects = exists
+      ? existingProjects.map((p) => (p.id === project.id ? project : p))
+      : [...existingProjects, project];
+
+    const linkedSet = new Set(linkedRepoIds);
+    const nextRepos = data.repos.map((repo) => {
+      const currentIds = repo.projectIds || [];
+      const hasProject = currentIds.includes(project.id);
+      if (linkedSet.has(repo.id) && !hasProject) {
+        return { ...repo, projectIds: [...currentIds, project.id] };
+      }
+      if (!linkedSet.has(repo.id) && hasProject) {
+        return { ...repo, projectIds: currentIds.filter((id) => id !== project.id) };
+      }
+      return repo;
+    });
+
+    updateData({
+      ...data,
+      projects: nextProjects,
+      repos: nextRepos,
+    });
+  };
+
+  const handleQuickAddProject = (projectName: string): Project => {
+    const existingProjects = data.projects || [];
+    const existingIds = new Set(existingProjects.map((p) => p.id));
+    const base = projectName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'project';
+    let slug = base;
+    let index = 2;
+    while (existingIds.has(slug)) {
+      slug = `${base}-${index}`;
+      index += 1;
+    }
+
+    const created: Project = {
+      id: slug,
+      name: projectName.trim(),
+      slug,
+      color: '#3b82f6',
+      status: 'active',
+      createdAt: new Date().toISOString(),
+    };
+    updateData({ ...data, projects: [...existingProjects, created] });
+    return created;
+  };
+
+  const handleDeleteProject = (project: Project) => {
+    const linkedCount = data.repos.filter((r) => (r.projectIds || []).includes(project.id)).length;
+    setPendingConfirm({
+      title: 'Delete project',
+      message: `Delete "${project.name}"?${
+        linkedCount > 0
+          ? ` It will be untagged from ${linkedCount} repositor${linkedCount === 1 ? 'y' : 'ies'} (the bookmarked repositories themselves will stay).`
+          : ''
+      }`,
+      confirmLabel: 'Delete project',
+      onConfirm: () => {
+        const nextProjects = (data.projects || []).filter((p) => p.id !== project.id);
+        const nextRepos = data.repos.map((r) =>
+          (r.projectIds || []).includes(project.id)
+            ? { ...r, projectIds: (r.projectIds || []).filter((id) => id !== project.id) }
+            : r
+        );
+        if (selectedProject === project.id) {
+          setSelectedProject(null);
+        }
+        updateData({
+          ...data,
+          projects: nextProjects,
+          repos: nextRepos,
+        });
+        setPendingConfirm(null);
+      },
+    });
   };
 
   const handleDeleteCategory = (category: Category) => {
@@ -315,6 +476,61 @@ export const App: React.FC = () => {
     updateData({ ...data, config: newConfig });
   };
 
+  const handleQuickToggleTheme = () => {
+    const nextMode: ThemeMode = isDark ? 'light' : 'dark';
+    if (isCmsMode) {
+      clearViewerThemeOverride();
+      setViewerThemeOverride(null);
+      updateData({
+        ...data,
+        config: {
+          ...data.config,
+          theme: nextMode,
+        },
+      });
+    } else {
+      const nextPref: ViewerThemePreference = {
+        theme: nextMode,
+        customTheme: persistedThemeSource.customTheme,
+      };
+      saveViewerThemeOverride(nextPref);
+      setViewerThemeOverride(nextPref);
+    }
+  };
+
+  const handlePreviewTheme = useCallback(
+    (theme: ThemeMode, customTheme: CustomThemeConfig) => {
+      setThemePreview({ theme, customTheme });
+    },
+    []
+  );
+
+  const handleSaveTheme = (theme: ThemeMode, customTheme: CustomThemeConfig) => {
+    setThemePreview(null);
+    if (isCmsMode) {
+      clearViewerThemeOverride();
+      setViewerThemeOverride(null);
+      updateData({
+        ...data,
+        config: {
+          ...data.config,
+          theme,
+          customTheme,
+        },
+      });
+    } else {
+      const nextPref: ViewerThemePreference = { theme, customTheme };
+      saveViewerThemeOverride(nextPref);
+      setViewerThemeOverride(nextPref);
+    }
+  };
+
+  const handleResetToSiteDefaultTheme = () => {
+    setThemePreview(null);
+    clearViewerThemeOverride();
+    setViewerThemeOverride(null);
+  };
+
   const handleDiscardChanges = () => {
     const resetData = GitStorageService.discardLocalChanges();
     setData(resetData);
@@ -322,7 +538,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-dark-950 text-slate-900 dark:text-dark-200 bg-radial-glow transition-colors">
+    <div className="gl-app min-h-screen flex flex-col bg-slate-50 dark:bg-dark-950 text-slate-900 dark:text-dark-200 bg-radial-glow transition-colors">
       
       {/* Navigation Bar */}
       <Navbar
@@ -331,17 +547,15 @@ export const App: React.FC = () => {
         searchInputRef={searchInputRef}
         isCmsMode={isCmsMode}
         setIsCmsMode={setIsCmsMode}
-        onOpenAddRepo={() => {
-          setEditingRepo(null);
-          setIsRepoModalOpen(true);
-        }}
         onOpenStarImporter={() => setIsStarImporterOpen(true)}
         onOpenCommit={() => setIsCommitModalOpen(true)}
         onOpenExport={() => setIsExportModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
+        onOpenThemeModal={() => setIsThemeModalOpen(true)}
         onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
         isDark={isDark}
-        toggleTheme={() => setIsDark(!isDark)}
+        themeMode={resolvedTheme.mode}
+        toggleTheme={handleQuickToggleTheme}
         hasUncommittedChanges={hasUncommittedChanges}
         repoCount={data.repos.length}
         siteTitle={data.config.siteTitle}
@@ -354,11 +568,14 @@ export const App: React.FC = () => {
         <Sidebar
           categories={data.categories}
           directories={data.directories}
+          projects={data.projects || []}
           tags={data.tags}
           selectedCategory={selectedCategory}
           setSelectedCategory={setSelectedCategory}
           selectedDirectory={selectedDirectory}
           setSelectedDirectory={setSelectedDirectory}
+          selectedProject={selectedProject}
+          setSelectedProject={setSelectedProject}
           selectedTag={selectedTag}
           setSelectedTag={setSelectedTag}
           selectedStatus={selectedStatus}
@@ -378,22 +595,34 @@ export const App: React.FC = () => {
           }}
           onDeleteCategory={handleDeleteCategory}
           onDeleteDirectory={handleDeleteDirectory}
+          onAddProject={() => {
+            setEditingProject(null);
+            setIsProjectModalOpen(true);
+          }}
+          onEditProject={(proj) => {
+            setEditingProject(proj);
+            setIsProjectModalOpen(true);
+          }}
+          onDeleteProject={handleDeleteProject}
           repoCountByCategory={repoCountByCategory}
           repoCountByDirectory={repoCountByDirectory}
+          repoCountByProject={repoCountByProject}
           totalReposCount={data.repos.length}
           isMobileOpen={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
         {/* Content area */}
-        <main className="flex-1 p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto min-w-0">
+        <main className="gl-main flex-1 p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto min-w-0">
           
           {/* Header row */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-dark-750">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-base font-semibold text-slate-900 dark:text-white">
-                  {currentDirectory
+                  {currentProject
+                    ? `Project: ${currentProject.name}`
+                    : currentDirectory
                     ? currentDirectory.name
                     : currentCategory
                     ? currentCategory.name
@@ -406,9 +635,21 @@ export const App: React.FC = () => {
                 <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-dark-800 text-slate-600 dark:text-dark-400">
                   {filteredRepos.length}
                 </span>
+                {currentProject?.repoUrl && (
+                  <a
+                    href={currentProject.repoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-blue-500 hover:underline"
+                  >
+                    <span>Project link</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
               </div>
               <p className="text-xs text-slate-500 dark:text-dark-400 mt-0.5">
-                {currentDirectory?.description ||
+                {currentProject?.description ||
+                  currentDirectory?.description ||
                   currentCategory?.description ||
                   data.config.siteDescription}
               </p>
@@ -430,6 +671,20 @@ export const App: React.FC = () => {
                   <option value="name">Name</option>
                 </select>
               </div>
+
+              {isCmsMode && currentProject && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProject(currentProject);
+                    setIsProjectModalOpen(true);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-dark-700 text-slate-700 dark:text-dark-200 hover:bg-slate-100 dark:hover:bg-dark-800 font-medium transition-colors"
+                >
+                  <Briefcase className="w-3 h-3" />
+                  <span>Manage project repos</span>
+                </button>
+              )}
 
               {isCmsMode && (
                 <button
@@ -475,10 +730,13 @@ export const App: React.FC = () => {
 
           {/* Repos Grid */}
           {filteredRepos.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="gl-repo-grid grid grid-cols-1 md:grid-cols-2 gap-3">
               {filteredRepos.map((repo) => {
                 const category = data.categories.find((c) => c.id === repo.categoryId);
                 const directory = data.directories.find((d) => d.id === repo.directoryId);
+                const repoProjects = (data.projects || []).filter((p) =>
+                  (repo.projectIds || []).includes(p.id)
+                );
 
                 return (
                   <RepoCard
@@ -486,6 +744,7 @@ export const App: React.FC = () => {
                     repo={repo}
                     category={category}
                     directory={directory}
+                    projects={repoProjects}
                     isCmsMode={isCmsMode}
                     onEdit={(r) => {
                       setEditingRepo(r);
@@ -494,6 +753,7 @@ export const App: React.FC = () => {
                     onDelete={handleDeleteRepo}
                     onTogglePin={handleTogglePin}
                     onTagClick={(t) => setSelectedTag(t)}
+                    onProjectClick={(pid) => setSelectedProject(pid)}
                   />
                 );
               })}
@@ -527,7 +787,7 @@ export const App: React.FC = () => {
       </div>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 dark:border-dark-800 py-3 px-6 text-center text-[11px] text-slate-500 dark:text-dark-500 bg-white dark:bg-dark-950">
+      <footer className="gl-footer border-t border-slate-200 dark:border-dark-800 py-3 px-6 text-center text-[11px] text-slate-500 dark:text-dark-500 bg-white dark:bg-dark-950">
         GitList repository index. Hostable directly on GitHub Pages.
       </footer>
 
@@ -539,8 +799,11 @@ export const App: React.FC = () => {
         editingRepo={editingRepo}
         categories={data.categories}
         directories={data.directories}
+        projects={data.projects || []}
         tags={data.tags}
+        defaultProjectId={selectedProject}
         onAddNewTag={handleAddNewTag}
+        onQuickAddProject={handleQuickAddProject}
       />
 
       <StarImporterModal
@@ -571,6 +834,22 @@ export const App: React.FC = () => {
           setHasUncommittedChanges(false);
         }}
         onDiscardChanges={handleDiscardChanges}
+        onOpenThemeModal={() => setIsThemeModalOpen(true)}
+      />
+
+      <ThemeModal
+        isOpen={isThemeModalOpen}
+        onClose={() => {
+          setThemePreview(null);
+          setIsThemeModalOpen(false);
+        }}
+        currentTheme={persistedThemeSource.theme}
+        currentCustomTheme={persistedThemeSource.customTheme}
+        isCmsMode={isCmsMode}
+        onPreview={handlePreviewTheme}
+        onSave={handleSaveTheme}
+        onResetToSiteDefault={handleResetToSiteDefaultTheme}
+        hasViewerOverride={Boolean(viewerThemeOverride)}
       />
 
       <ExportModal
@@ -592,6 +871,15 @@ export const App: React.FC = () => {
         isFolderMode={categoryModalIsFolder}
         onSaveCategory={handleSaveCategory}
         onSaveDirectory={handleSaveDirectory}
+      />
+
+      <ProjectModal
+        isOpen={isProjectModalOpen}
+        onClose={() => setIsProjectModalOpen(false)}
+        projects={data.projects || []}
+        repos={data.repos}
+        editingProject={editingProject}
+        onSaveProject={handleSaveProject}
       />
 
       {/* In-app Confirmation Modal */}

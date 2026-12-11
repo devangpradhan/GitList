@@ -9,29 +9,34 @@ import {
   Folder,
   Hash,
   Scale,
+  Briefcase,
 } from 'lucide-react';
-import { RepoBookmark, Category, Directory } from '../../types';
+import { RepoBookmark, Category, Directory, Project } from '../../types';
 
 interface RepoCardProps {
   repo: RepoBookmark;
   category?: Category;
   directory?: Directory;
+  projects?: Project[];
   isCmsMode: boolean;
   onEdit: (repo: RepoBookmark) => void;
   onDelete: (repoId: string) => void;
   onTogglePin: (repoId: string) => void;
   onTagClick: (tag: string) => void;
+  onProjectClick?: (projectId: string) => void;
 }
 
 export const RepoCard: React.FC<RepoCardProps> = ({
   repo,
   category,
   directory,
+  projects = [],
   isCmsMode,
   onEdit,
   onDelete,
   onTogglePin,
   onTagClick,
+  onProjectClick,
 }) => {
   const formatNumber = (num: number) => {
     if (num >= 1000) {
@@ -74,7 +79,7 @@ export const RepoCard: React.FC<RepoCardProps> = ({
   };
 
   return (
-    <div className="group relative flex flex-col justify-between rounded-lg border border-slate-200 dark:border-dark-750 bg-white dark:bg-dark-850 p-4 transition-all hover:border-slate-300 dark:hover:border-dark-600 shadow-sm">
+    <div className="gl-repo-card group relative flex flex-col justify-between rounded-lg border border-slate-200 dark:border-dark-750 bg-white dark:bg-dark-850 p-4 transition-all hover:border-slate-300 dark:hover:border-dark-600 shadow-sm">
       
       {/* Header */}
       <div>
@@ -167,12 +172,25 @@ export const RepoCard: React.FC<RepoCardProps> = ({
       {/* Footer info: tags & stats */}
       <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-dark-750 flex flex-col gap-2">
         
-        {/* Tags */}
-        {repo.tags && repo.tags.length > 0 && (
+        {/* Tags & Linked Projects */}
+        {((repo.tags && repo.tags.length > 0) || projects.length > 0) && (
           <div className="flex flex-wrap items-center gap-1">
-            {repo.tags.map((tag) => (
+            {projects.map((proj) => (
+              <button
+                key={proj.id}
+                type="button"
+                onClick={() => onProjectClick?.(proj.id)}
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition-colors"
+                title={`Used in project: ${proj.name}`}
+              >
+                <Briefcase className="w-2.5 h-2.5 shrink-0" />
+                <span>{proj.name}</span>
+              </button>
+            ))}
+            {repo.tags?.map((tag) => (
               <button
                 key={tag}
+                type="button"
                 onClick={() => onTagClick(tag)}
                 className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 dark:bg-dark-800 text-slate-600 dark:text-dark-400 hover:text-slate-900 dark:hover:text-dark-200 transition-colors"
               >

@@ -9,6 +9,7 @@ import {
   RotateCcw,
   AlertCircle,
   Loader2,
+  Palette,
 } from 'lucide-react';
 import { GitListConfig, GitListData } from '../../types';
 import { GitStorageService } from '../../services/gitStorage';
@@ -21,6 +22,7 @@ interface SettingsModalProps {
   onSaveConfig: (newConfig: GitListConfig) => void;
   onSyncFromGitHub: (syncedData: GitListData) => void;
   onDiscardChanges: () => void;
+  onOpenThemeModal?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -31,6 +33,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSaveConfig,
   onSyncFromGitHub,
   onDiscardChanges,
+  onOpenThemeModal,
 }) => {
   const [token, setToken] = useState(GitStorageService.getGitHubToken());
   const [siteTitle, setSiteTitle] = useState(config.siteTitle);
@@ -237,6 +240,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="w-full px-2.5 py-1.5 rounded-md bg-slate-100 dark:bg-dark-850 border border-slate-200 dark:border-dark-750 text-slate-900 dark:text-white focus:outline-none"
             />
           </div>
+
+          {onOpenThemeModal && (
+            <div className="p-3 rounded-md bg-slate-50 dark:bg-dark-850 border border-slate-200 dark:border-dark-750 flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5 font-medium text-slate-900 dark:text-white">
+                  <Palette className="w-3.5 h-3.5 text-blue-500" />
+                  <span>Appearance & Custom CSS</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-dark-400 mt-0.5">
+                  Active theme:{' '}
+                  <span className="font-mono">
+                    {config.theme === 'custom'
+                      ? config.customTheme?.name || 'Custom'
+                      : config.theme}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenThemeModal();
+                }}
+                className="px-2.5 py-1.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-medium transition-colors shrink-0"
+              >
+                Customize theme
+              </button>
+            </div>
+          )}
 
           {/* Sync Actions */}
           <div className="pt-2 flex flex-wrap items-center gap-2">

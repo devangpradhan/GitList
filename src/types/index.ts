@@ -26,6 +26,7 @@ export interface RepoBookmark {
   directoryId: string;                // Parent directory ID (e.g. "frontend-frameworks")
   categoryId: string;                 // Top-level Category ID (e.g. "web-development")
   tags: string[];                     // Custom tags (e.g. ["#react", "#ui", "#production"])
+  projectIds?: string[];              // Personal projects using this repository/library
   notes?: string;                     // Personal Markdown notes & impressions
   rating: number;                     // 1 to 5 star personal rating
   status: 'bookmarked' | 'evaluating' | 'production' | 'archived'; // Workflow status
@@ -62,6 +63,38 @@ export interface Tag {
   description?: string;
 }
 
+export interface Project {
+  id: string;                         // Unique project slug/ID
+  name: string;                       // Display name (e.g. "My SaaS App")
+  slug: string;
+  description?: string;
+  repoUrl?: string;                   // Optional URL to user's personal project
+  color: string;                      // Accent hex color
+  status?: 'active' | 'planning' | 'completed' | 'archived';
+  createdAt: string;
+}
+
+export type ThemeMode = 'dark' | 'light' | 'system' | 'custom';
+
+export type ThemeBorderRadius = 'sharp' | 'default' | 'rounded' | 'pill';
+
+export interface CustomThemeConfig {
+  name?: string;
+  baseMode: 'dark' | 'light';
+  background: string;
+  surface: string;
+  card: string;
+  border: string;
+  text: string;
+  mutedText: string;
+  accent: string;
+  fontFamily?: string;
+  borderRadius?: ThemeBorderRadius;
+  backgroundGlow?: boolean;
+  applyCssInAllModes?: boolean;
+  customCss: string;
+}
+
 export interface GitListConfig {
   siteTitle: string;
   siteDescription: string;
@@ -73,7 +106,8 @@ export interface GitListConfig {
   githubBranch: string;               // e.g. "main"
   dataFile: string;                   // Path in repo: "data/gitlist.json"
   autoSyncWithStars: boolean;
-  theme: 'dark' | 'light' | 'system';
+  theme: ThemeMode;
+  customTheme?: CustomThemeConfig;
 }
 
 export interface GitListData {
@@ -83,6 +117,7 @@ export interface GitListData {
   categories: Category[];
   directories: Directory[];
   tags: Tag[];
+  projects: Project[];
   repos: RepoBookmark[];
 }
 

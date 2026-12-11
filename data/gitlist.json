@@ -116,6 +116,7 @@
     { "id": "self-hosted", "name": "self-hosted", "color": "#f59e0b" },
     { "id": "production", "name": "production", "color": "#14b8a6" }
   ],
+  "projects": [],
   "repos": [
     {
       "id": "ollama-ollama",
